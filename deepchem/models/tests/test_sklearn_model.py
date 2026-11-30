@@ -179,3 +179,59 @@ def test_sklearn_multitask_classification():
     # Eval model on test
     scores = model.evaluate(test_dataset, [classification_metric])
     assert scores[classification_metric.name] > .5
+
+
+def test_sklearn_kwonly_sample_weight():
+    """Test that SklearnModel detects keyword-only sample_weight."""
+
+    class KwOnlyEstimator:
+
+        def fit(self, X, y, *, sample_weight=None):
+            self.received_weight = sample_weight
+            return self
+
+    X = np.array([[1.0, 2.0], [3.0, 4.0]])
+    y = np.array([[1.0], [2.0]])
+    w = np.array([[0.5], [1.5]])
+    dataset = dc.data.NumpyDataset(X, y, w)
+
+    est = KwOnlyEstimator()
+    model = dc.models.SklearnModel(est)
+    assert model.use_weights is True
+    model.fit(dataset)
+    assert np.allclose(est.received_weight, np.array([0.5, 1.5]))
+
+
+def test_sklearn_sample_weight_passed_as_keyword():
+    """Test that sample_weight is passed by keyword, not 3rd positional arg."""
+
+    class NonPositionalWeightEstimator:
+
+        def fit(self, X, y, eval_set=None, sample_weight=None):
+            self.received_eval_set = eval_set
+            self.received_weight = sample_weight
+            return self
+
+    X = np.array([[1.0, 2.0], [3.0, 4.0]])
+    y = np.array([[1.0], [2.0]])
+    w = np.array([[0.25], [0.75]])
+    dataset = dc.data.NumpyDataset(X, y, w)
+
+    est = NonPositionalWeightEstimator()
+    model = dc.models.SklearnModel(est)
+    model.fit(dataset)
+    assert est.received_eval_set is None
+    assert np.allclose(est.received_weight, np.array([0.25, 0.75]))
+
+
+def test_sklearn_single_sample():
+    """Test that 1-sample datasets do not squeeze labels into 0-D scalars."""
+    X = np.array([[1.0, 2.0]])
+    y = np.array([[3.0]])
+    w = np.array([[1.0]])
+    dataset = dc.data.NumpyDataset(X, y, w)
+
+    model = dc.models.SklearnModel(LinearRegression())
+    model.fit(dataset)
+    preds = model.predict(dataset)
+    assert preds.shape == (1,)
